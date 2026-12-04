@@ -14,6 +14,10 @@ final class ModeleOffres {
     /// Prix affichés sur les lignes du paywall (P34 A), lus dans StoreKit : « 34,99 € » pour un compte français.
     private(set) var prixAnnuel: String?
     private(set) var prixMensuel: String?
+    /// Hard paywall : l'annuel divisé par 12, formaté comme le prix StoreKit ; `nil` si le calcul n'est pas fait.
+    private(set) var prixAnnuelParMois: String?
+    /// Seulement en DEBUG : StoreKit ne rend aucun produit, les prix sont ceux de repli et « Continuer » n'achète rien.
+    private(set) var enRepli = false
     /// L'offre cochée : l'annuel par défaut, comme sur la maquette.
     var choix: String
 
@@ -56,6 +60,37 @@ final class ModeleOffres {
                                                      prixParMois: mensuel.displayPrice, eligible: eligible, locale: locale)
         }
         etat = .pret
+    }
+
+    /// Le hard paywall : charge les deux offres (annuel et mensuel). En DEBUG, sans produit StoreKit, repli sur des prix fixes.
+    func chargerDur(locale: Locale = Locale(identifier: "fr_FR")) async {
+        etat = .chargement
+        enRepli = false
+        phraseLancement = nil
+        phraseEssai = nil
+        let trouves: [Product]
+        do { trouves = try await Product.products(for: produits.identifiants) } catch { trouves = [] }
+        let annuel = trouves.first(where: { $0.id == produits.annuel })
+        let mensuel = produits.mensuel.flatMap { id in trouves.first(where: { $0.id == id }) }
+        if let annuel, let mensuel {
+            prixAnnuel = annuel.displayPrice
+            prixMensuel = mensuel.displayPrice
+            prixAnnuelParMois = annuel.priceFormatStyle.format(annuel.price / 12)
+            etat = .pret
+            return
+        }
+        #if DEBUG
+        if trouves.isEmpty {
+            let francais = locale.language.languageCode?.identifier == "fr"
+            prixMensuel = francais ? "12,99 €" : "$12.99"
+            prixAnnuel = francais ? "39,99 €" : "$39.99"
+            prixAnnuelParMois = nil
+            enRepli = true
+            etat = .pret
+            return
+        }
+        #endif
+        etat = .indisponible
     }
 
     private static func unite(_ unite: Product.SubscriptionPeriod.Unit) -> UniteDuree {

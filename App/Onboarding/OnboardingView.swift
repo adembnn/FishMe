@@ -1,52 +1,42 @@
 import Core
 import SwiftUI
 
-/// Le premier lancement, mené par Papy : langue → surnom (et e-mail facultatif) → zone → premiers poissons.
-/// Chaque étape se passe en deux touchers au plus ; « Passer » reste visible partout. Rien n'est exigé : le surnom et l'e-mail
-/// sont facultatifs (Apple 5.1.1), l'e-mail n'est gardé qu'avec la case de consentement, décochée au départ.
+/// Le premier lancement, mené par Papy, en deux étapes, une seule chose à faire par page :
+/// la zone (position ou carte), puis les poissons dont on rêve. La langue suit le téléphone (réglable dans Réglages) ;
+/// le compte se crée plus tard, après le premier poisson scanné. « Passer » reste visible partout.
 struct OnboardingView: View {
-    enum Etape: Int, CaseIterable { case langue, compte, zone, poissons }
+    enum Etape: Int, CaseIterable { case zone, reves }
     enum ChoixZone { case position, carte }
 
     @Environment(RegionCourante.self) private var region
 
-    let compte: CompteOnboarding
+    /// Les espèces proposées (courantes de la zone) ; 12 au plus sont montrées.
+    let especes: [EspecePechable]
+    let enregistrerEnvies: ([EspecePechable]) -> Void
+    /// Appelé tout de suite au toucher de « Utiliser ma position » : c'est lui qui fait apparaître la fenêtre système.
     let utiliserMaPosition: () -> Void
+    /// Appelé seulement à la fin de l'étape des poissons.
     let choisirSurLaCarte: () -> Void
     /// « Passer » sur l'étape de la zone : on entre dans l'app sans position (la carte la redemandera une fois).
     let passerLaZone: () -> Void
-    var confidentialite: URL = ParcoursApp.confidentialiteProvisoire
 
-    @State private var etape: Etape = .langue
-    @State private var langue: LangueApp
-    @State private var surnom = ""
-    @State private var email = ""
-    @State private var consentement = false
-    @State private var age = false
-    @State private var erreur: String?
+    @State private var etape: Etape = .zone
     @State private var choixZone: ChoixZone?
-    @State private var enCours = false
+    @State private var cochees: Set<String> = []
 
-    init(compte: CompteOnboarding = .partage, langueInitiale: LangueApp? = nil,
+    init(especes: [EspecePechable], enregistrerEnvies: @escaping ([EspecePechable]) -> Void,
          utiliserMaPosition: @escaping () -> Void, choisirSurLaCarte: @escaping () -> Void,
          passerLaZone: @escaping () -> Void) {
-        self.compte = compte
+        self.especes = especes
+        self.enregistrerEnvies = enregistrerEnvies
         self.utiliserMaPosition = utiliserMaPosition
         self.choisirSurLaCarte = choisirSurLaCarte
         self.passerLaZone = passerLaZone
-        _langue = State(initialValue: langueInitiale ?? LanguePersistee.choix() ?? LangueApp.parDefaut)
     }
 
-    private var textes: TextesOnboarding { TextesOnboarding(langue: langue, ageMinimum: ageMinimum) }
-
-    /// L'âge minimum avant toute position : le choix ou la région déjà connus, sinon la région du téléphone (13 aux États-Unis).
-    private var ageMinimum: Int {
-        if region.choix != .automatique || UserDefaults.standard.string(forKey: RegionCourante.cleDeduite) != nil {
-            return region.region.ageMinimum
-        }
-        return Locale.current.region?.identifier == "US" ? RegionApp.etatsUnis.ageMinimum : RegionApp.france.ageMinimum
-    }
-
+    private var langue: LangueApp { region.langue }
+    private var textes: TextesOnboarding { TextesOnboarding(langue: langue) }
+    private var proposees: [EspecePechable] { Array(especes.prefix(12)) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,41 +48,58 @@ struct OnboardingView: View {
                     .padding(.bottom, Espace.l)
             }
             .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
             choix
         }
         .background(
             LinearGradient(colors: [Palette.marineDoux, Palette.fond], startPoint: .top, endPoint: .center).ignoresSafeArea()
-                .overlay(Palette.fond.opacity(0.0))
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding")
         .environment(\.locale, langue.locale)
     }
 
-    // MARK: Scène : la bulle part de Papy
+    // MARK: Scène
 
-    /// Le champ du surnom et de l'e-mail apparaît sous la bulle, sans écran de formulaire séparé.
-    private var champs: some View { etape == .compte ? AnyView(formulaireCompte) : AnyView(EmptyView()) }
+    @ViewBuilder private var scene: some View {
+        switch etape {
+        case .zone: sceneZone
+        case .reves: sceneReves
+        }
+    }
 
-    /// Papy est GRAND (un plein pied), un peu moins quand le formulaire du compte demande de la place.
-    private var tailleDuPapy: CGFloat { etape == .compte ? 230 : 340 }
-
-    private var papy: some View { PapyPersonnage(pose: pose, hauteur: tailleDuPapy) }
-
-    /// Bulle au-dessus, sa queue part vers Papy, GRAND à droite à mi-hauteur ; les champs passent sous la bulle.
-    private var scene: some View {
-        VStack(alignment: .leading, spacing: Espace.s) {
-            BulleDialogue(texte: replique, queueDepuisLaDroite: 70)
-            if etape == .zone {
-                Text(textes.aideZone).font(Police.detail).foregroundStyle(Palette.encreDouce)
-            }
-            HStack(alignment: .center, spacing: 0) {
+    private var sceneZone: some View {
+        VStack(alignment: .leading, spacing: Espace.m) {
+            BulleDialogue(texte: textes.replique3, queueDepuisLaDroite: 70)
+            HStack(alignment: .center, spacing: Espace.m) {
+                symbolePosition
                 Spacer(minLength: 0)
-                papy
+                PapyPersonnage(pose: .montre, hauteur: 260)
             }
-            .frame(minHeight: etape == .compte ? 0 : 360)
-            champs
+            Text(textes.aideZone).font(Police.detail).foregroundStyle(Palette.encreDouce)
+        }
+    }
+
+    /// Un grand pictogramme de position : de quoi on parle, sans lire.
+    private var symbolePosition: some View {
+        ZStack {
+            Circle().fill(Palette.marineDoux)
+            Circle().stroke(Palette.marine.opacity(0.25), lineWidth: 2)
+            Image(systemName: "location.fill")
+                .font(.system(size: 64, weight: .bold, design: .rounded))
+                .foregroundStyle(Palette.marine)
+        }
+        .frame(width: 150, height: 150)
+        .accessibilityHidden(true)
+    }
+
+    private var sceneReves: some View {
+        VStack(alignment: .leading, spacing: Espace.m) {
+            HStack(alignment: .bottom, spacing: Espace.s) {
+                BulleDialogue(texte: textes.replique4, queueDepuisLaDroite: 40)
+                PapyPersonnage(pose: .pouce, hauteur: 130)
+            }
+            Text(textes.titreReves).font(Police.titre).foregroundStyle(Palette.encre)
+            ChoixPoissonsReves(especes: proposees, cochees: $cochees)
         }
     }
 
@@ -119,90 +126,28 @@ struct OnboardingView: View {
         .padding(.top, Espace.s)
     }
 
-    private var pose: PapyPersonnage.Pose {
-        switch etape {
-        case .langue: .salut
-        case .compte: .rit
-        case .zone: .montre
-        case .poissons: .pouce
-        }
-    }
-
-    private var replique: String {
-        switch etape {
-        case .langue: textes.replique1
-        case .compte: textes.replique2
-        case .zone: textes.replique3
-        case .poissons: textes.replique4
-        }
-    }
-
-    // MARK: Les champs du compte
-
-    private var formulaireCompte: some View {
-        VStack(alignment: .leading, spacing: Espace.s) {
-            champ(textes.champSurnom, texte: $surnom, identifiant: "onboarding.surnom", contenu: .nickname, clavier: .default)
-            Text(textes.aideSurnom).font(Police.legende).foregroundStyle(Palette.encreDouce)
-            Toggle(textes.age, isOn: $age)
-                .font(Police.detail)
-                .tint(Palette.marine)
-                .accessibilityIdentifier("onboarding.age")
-            champ(textes.placeholderEmail, texte: $email, identifiant: "onboarding.email", contenu: .emailAddress, clavier: .emailAddress)
-                .padding(.top, Espace.xs)
-            Text(textes.champEmail + " · " + textes.aideEmail).font(Police.legende).foregroundStyle(Palette.encreDouce)
-            Toggle(textes.consentement, isOn: $consentement)
-                .font(Police.detail)
-                .tint(Palette.marine)
-                .accessibilityIdentifier("onboarding.consentement")
-            Link(textes.confidentialite, destination: confidentialite)
-                .font(Police.detail)
-                .foregroundStyle(Palette.marine)
-                .accessibilityIdentifier("onboarding.confidentialite")
-            if let erreur {
-                Text(erreur).font(Police.detail).foregroundStyle(Palette.bouchon)
-                    .accessibilityIdentifier("onboarding.erreur")
-            }
-        }
-    }
-
-    private func champ(_ titre: String, texte: Binding<String>, identifiant: String, contenu: UITextContentType,
-                       clavier: UIKeyboardType) -> some View {
-        TextField(titre, text: texte)
-            .textContentType(contenu)
-            .keyboardType(clavier)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .font(Police.corps)
-            .padding(.horizontal, Espace.l)
-            .frame(minHeight: Gabarit.bouton)
-            .background(Palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(Palette.filet, lineWidth: 1))
-            .accessibilityIdentifier(identifiant)
-    }
-
-    // MARK: Les choix, en bas, comme des réponses dans une conversation
+    // MARK: Les choix, fixés en bas
 
     @ViewBuilder private var choix: some View {
         VStack(spacing: Espace.s) {
             switch etape {
-            case .langue:
-                ForEach(LangueApp.ordre) { l in
-                    reponse(l.nomPropre, principal: l == langue, id: "onboarding.langue.\(l.rawValue)") { langue = l; validerLangue() }
-                }
-            case .compte:
-                reponse(textes.continuer, principal: true, id: "onboarding.continuer") { Task { await validerCompte(sansEmail: false) } }
-                reponse(textes.continuerSansEmail, principal: false, id: "onboarding.sans-email") { Task { await validerCompte(sansEmail: true) } }
             case .zone:
-                reponse(textes.maPosition, principal: true, id: "onboarding.position", icone: "location.fill") { choixZone = .position; etape = .poissons }
-                reponse(textes.surLaCarte, principal: false, id: "onboarding.carte", icone: "map") { choixZone = .carte; etape = .poissons }
-            case .poissons:
+                reponse(textes.maPosition, principal: true, id: "onboarding.position", icone: "location.fill") {
+                    choixZone = .position
+                    utiliserMaPosition()
+                    etape = .reves
+                }
+                reponse(textes.surLaCarte, principal: false, id: "onboarding.carte", icone: "map") {
+                    choixZone = .carte
+                    etape = .reves
+                }
+            case .reves:
                 reponse(textes.cestParti, principal: true, id: "onboarding.cestparti") { terminer() }
             }
         }
         .padding(.horizontal, Espace.bord)
         .padding(.bottom, Espace.l)
         .padding(.top, Espace.s)
-        .disabled(enCours)
     }
 
     /// Un choix : bouton arrondi, plein pour la réponse conseillée, cerné pour les autres.
@@ -224,43 +169,17 @@ struct OnboardingView: View {
 
     // MARK: Actions
 
-    private func validerLangue() {
-        region.langueChoisie = langue
-        etape = .compte
-    }
-
-    private func validerCompte(sansEmail: Bool) async {
-        erreur = nil
-        if sansEmail { email = ""; consentement = false }
-        if !email.trimmingCharacters(in: .whitespaces).isEmpty, !consentement {
-            erreur = textes.erreurConsentement
-            return
-        }
-        enCours = true
-        defer { enCours = false }
-        let echec = await compte.enregistrer(surnom: surnom, ageDeclare: age, email: email, consentement: consentement,
-                                             langue: langue.rawValue)
-        switch echec {
-        case .surnom(let refus): erreur = textes.erreurSurnom(refus)
-        case .emailInvalide: erreur = textes.erreurEmail
-        case .ageRequis: erreur = textes.erreurAge
-        case nil: etape = .zone
-        }
-    }
-
     private func passer() {
-        erreur = nil
         switch etape {
-        case .langue: region.langueChoisie = langue; etape = .compte
-        case .compte: etape = .zone
         case .zone: passerLaZone()
-        case .poissons: terminer()
+        case .reves: terminer()
         }
     }
 
     private func terminer() {
+        enregistrerEnvies(proposees.filter { cochees.contains($0.espece.id) })
         switch choixZone {
-        case .position: utiliserMaPosition()
+        case .position: break   // la fenêtre système a déjà été demandée à l'étape 1
         case .carte: choisirSurLaCarte()
         case nil: passerLaZone()
         }

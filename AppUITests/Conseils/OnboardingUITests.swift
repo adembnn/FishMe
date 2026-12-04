@@ -9,7 +9,7 @@ final class OnboardingUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Arguments d'un premier lancement neuf : l'onboarding de Papy s'affiche, sans choix de langue mémorisé.
+    /// Arguments d'un premier lancement neuf : l'onboarding de Papy s'affiche.
     private func lancer(telephone: String, region: String = "france") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-region.choix", region, "-premierLancement.ouPechesTuVu", "NO", "-langue.choix", "", "-FishMeForcerOnboarding", "YES",
@@ -24,58 +24,39 @@ final class OnboardingUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(base)/\(nom).png"))
     }
 
-    /// Le parcours en français : langue (choix directement), surnom sans e-mail, zone, fin.
-    private func parcoursFrancais(prefixe: String) throws {
-        let app = lancer(telephone: "fr")
+    /// Le parcours : zone (une seule décision), puis poissons de rêve, fin. Plus d'écran de langue ni de compte.
+    private func parcours(telephone: String, prefixe: String) throws {
+        let app = lancer(telephone: telephone)
         guard app.otherElements["onboarding"].waitForExistence(timeout: 45) else { throw XCTSkip("Onboarding absent.") }
         XCTAssertTrue(app.descendants(matching: .any)["papy-onboarding"].exists)
         XCTAssertTrue(app.buttons["onboarding.passer"].exists)
-        // Le premier écran est en anglais (langue par défaut, même avec un téléphone et une région français) ; les deux choix sont visibles.
-        XCTAssertTrue((app.descendants(matching: .any)["papy-onboarding"].label).contains("Come on over"))
-        XCTAssertTrue(app.buttons["onboarding.langue.en"].exists)
-        enregistrer("\(prefixe)-1-langue")
-        app.buttons["onboarding.langue.fr"].tap()
-        // Un toucher sur « Français » : tout passe en français tout de suite.
-        XCTAssertTrue(app.descendants(matching: .any)["papy-onboarding"].waitForExistence(timeout: 5))
-        XCTAssertTrue((app.descendants(matching: .any)["papy-onboarding"].label).contains("Un pêcheur sans surnom"))
-
-        let surnom = app.textFields["onboarding.surnom"]
-        XCTAssertTrue(surnom.waitForExistence(timeout: 5))
-        // La case de consentement n'est pas cochée par défaut ; l'e-mail est facultatif.
-        XCTAssertEqual(app.switches["onboarding.consentement"].value as? String, "0")
-        enregistrer("\(prefixe)-2-compte")
-        app.switches["onboarding.age"].coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        surnom.tap(); surnom.typeText("PapyBrochet")
-        app.buttons["onboarding.sans-email"].tap()
-
-        XCTAssertTrue(app.buttons["onboarding.carte"].waitForExistence(timeout: 5))
-        enregistrer("\(prefixe)-3-zone")
+        XCTAssertTrue(app.buttons["onboarding.position"].exists)
+        XCTAssertFalse(app.buttons["onboarding.langue.en"].exists)
+        XCTAssertFalse(app.textFields["onboarding.surnom"].exists)
+        enregistrer("\(prefixe)-1-zone")
         app.buttons["onboarding.carte"].tap()
+
         XCTAssertTrue(app.buttons["onboarding.cestparti"].waitForExistence(timeout: 5))
-        enregistrer("\(prefixe)-4-fin")
+        let reve = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding.reve.'")).firstMatch
+        if reve.waitForExistence(timeout: 5) { reve.tap() }
+        enregistrer("\(prefixe)-2-reves")
         XCTAssertEqual(app.scrollBars.count, 0)
     }
 
     func testParcoursPapyEnFrancais() throws {
-        try parcoursFrancais(prefixe: "fr")
+        try parcours(telephone: "fr", prefixe: "fr")
     }
 
-    /// Un téléphone en anglais : English proposé en premier choix ; l'écran suit la langue choisie.
+    /// Un téléphone en anglais : l'écran est en anglais d'emblée.
     func testParcoursPapyEnAnglais() throws {
         let app = lancer(telephone: "en", region: "france")
         guard app.otherElements["onboarding"].waitForExistence(timeout: 45) else { throw XCTSkip("Onboarding absent.") }
-        XCTAssertTrue(app.buttons["onboarding.langue.en"].exists)
-        enregistrer("en-1-langue")
-        app.buttons["onboarding.langue.en"].tap()
-        XCTAssertTrue(app.textFields["onboarding.surnom"].waitForExistence(timeout: 5))
-        enregistrer("en-2-compte")
-        app.buttons["onboarding.passer"].tap()
-        XCTAssertTrue(app.buttons["Choose on the map"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Use my location"].exists)
-        enregistrer("en-3-zone")
+        XCTAssertTrue(app.buttons["Use my location"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Choose on the map"].exists)
+        enregistrer("en-1-zone")
         app.buttons["onboarding.carte"].tap()
         XCTAssertTrue(app.buttons["Let's go"].waitForExistence(timeout: 5))
-        enregistrer("en-4-fin")
+        enregistrer("en-2-reves")
     }
 
     /// Tunnel : un titre en en-tête, aucune poignée, la carte centrée entre le titre et la feuille du bas.

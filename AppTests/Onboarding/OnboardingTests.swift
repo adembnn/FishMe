@@ -201,16 +201,17 @@ struct OnboardingTests {
 
     @Test func lesTextesDeLOnboardingEvitentLesMotsInterdits() {
         for langue in LangueApp.allCases {
-            let t = TextesOnboarding(langue: langue, ageMinimum: 15)
-            let tout = [t.replique1, t.replique2, t.replique3, t.replique4, t.aideEmail, t.consentement, t.aideZone]
+            let t = TextesOnboarding(langue: langue)
+            let tout = [t.replique3, t.replique4, t.titreReves, t.aideZone, t.maPosition, t.surLaCarte, t.cestParti]
                 .joined(separator: " ").lowercased()
             for mot in ["autoris", "allowed", "legal", "légal", "poké"] { #expect(!tout.contains(mot), "« \(mot) » dans \(langue)") }
         }
     }
 
-    @Test func lAgeMinimumSuitLaRegion() {
-        #expect(TextesOnboarding(langue: .francais, ageMinimum: 15).age == "J'ai 15 ans ou plus")
-        #expect(TextesOnboarding(langue: .anglais, ageMinimum: 13).age == "I am 13 or older")
+    @Test func lOnboardingADeuxEtapesZonePuisReves() {
+        #expect(OnboardingView.Etape.allCases == [.zone, .reves])
+        #expect(TextesOnboarding(langue: .francais).replique4.contains("rêves"))
+        #expect(TextesOnboarding(langue: .anglais).replique4.contains("dream"))
     }
 
     // MARK: Noms d'espèces

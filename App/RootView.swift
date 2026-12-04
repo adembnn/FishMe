@@ -904,6 +904,8 @@ private struct RacineContenu: View {
     /// L25 : le profil public (L21). Plus de nom saisi dans la racine : le surnom est le seul nom (décision 3).
     private let profil = GestionProfil.partage
     @State private var profilOuvert = false
+    /// « Finis ton profil » en popup après la première carte révélée, tant qu'aucun profil n'existe.
+    @State private var profilApresPrise = false
     /// L24 : la liste des conversations (feuille de l'onglet Communauté).
     @State private var messagesOuverts = false
     /// « Tes conditions » (météo), ouvert par le bouton météo de la carte.
@@ -934,24 +936,76 @@ private struct RacineContenu: View {
         #endif
     }
 
+    /// Vrai dès que la fenêtre de position de l'iPhone a été ouverte depuis l'onboarding : `nAPasEteDemandee` devient faux à ce
+    /// moment-là, mais le pêcheur doit encore finir la page des poissons.
+    @State private var onboardingEnCours = false
+    /// Le hard paywall est franchi (achat, restauration, ou aperçu DEBUG sans produits StoreKit).
+    @State private var paywallFranchi = false
+
+    /// DEBUG : `-FishMeSauterOnboarding` saute aussi le paywall (UI tests) ; `-FishMeSauterPaywall` ne saute que lui.
+    private var paywallSaute: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-FishMeSauterPaywall") || onboardingSaute
+        #else
+        false
+        #endif
+    }
+
+    private var onboardingAffiche: Bool {
+        !ouPechesTuVu && (onboardingEnCours || app.gps.nAPasEteDemandee || onboardingForce) && !onboardingSaute
+    }
+
+    /// 4 déc. : hard paywall juste après l'onboarding, sans croix. On attend la première lecture de l'état d'abonné : un abonné ne le voit jamais.
+    private var paywallAffiche: Bool {
+        !paywallSaute && !paywallFranchi && app.suivi.lu && !app.suivi.abonne
+    }
+
     var body: some View {
-        if !ouPechesTuVu && (app.gps.nAPasEteDemandee || onboardingForce) && !onboardingSaute {
+        if onboardingAffiche {
             // Les onglets ne sont pas encore construits : la carte ne demande donc pas la position derrière cet écran.
-            // Papy mène : langue, surnom (e-mail facultatif), zone, premiers poissons.
+            // Papy mène, deux pages : la zone, puis les poissons dont on rêve. Le compte vient après le premier scan.
             OnboardingView(
+                especes: region.region == .etatsUnis
+                    ? EspecesDuTunnel.choisirUS(pechables: app.core.especes.especesPechables())
+                    : EspecesDuTunnel.choisir(pechables: app.core.especes.especesPechables(), proches: []),
+                enregistrerEnvies: { choisies in
+                    for espece in choisies { app.envies.basculer(espece) }
+                    // Position déjà demandée dans l'onboarding : c'est la dernière page, on entre.
+                    if onboardingEnCours { finirOnboarding() }
+                },
                 utiliserMaPosition: {
-                    ouPechesTuVu = true
+                    onboardingEnCours = true
                     app.gps.demanderAuPremierEcran()
                 },
                 choisirSurLaCarte: {
-                    ouPechesTuVu = true
+                    finirOnboarding()
                     app.choixDeZoneOuvert = true
                 },
-                passerLaZone: { ouPechesTuVu = true })
+                passerLaZone: { finirOnboarding() })
+        } else if paywallAffiche {
+            PaywallDurVue(
+                achats: app.achats, mesure: app.mesure,
+                liens: LiensLegaux(conditions: LiensLegaux.conditionsApple, confidentialite: ParcoursApp.confidentialiteProvisoire),
+                surEtat: { etat in app.etatAchatsLu(etat) },
+                termine: { paywallFranchi = true })
         } else {
             // Un changement de langue (Réglages) reconstruit les onglets : tous les textes et noms d'espèces suivent.
             corps.id(region.langue)
+                .onAppear(perform: finirOnboardingSiBesoin)
         }
+    }
+
+    /// Fin de l'onboarding : les deux anciennes questions (niveau, tunnel de swipe) sont marquées vues, le niveau garde sa valeur par défaut.
+    private func finirOnboarding() {
+        UserDefaults.standard.set(true, forKey: ClesConseils.tunnelVu)
+        UserDefaults.standard.set(true, forKey: ClesConseils.questionVue)
+        onboardingEnCours = false
+        ouPechesTuVu = true
+    }
+
+    /// La position a été demandée dans l'onboarding puis la page des poissons s'est terminée sans autre appel : on le referme.
+    private func finirOnboardingSiBesoin() {
+        if !ouPechesTuVu { finirOnboarding() }
     }
 
     @ViewBuilder private var corps: some View {
@@ -1010,7 +1064,11 @@ private struct RacineContenu: View {
                 vue(de: modal)
             }
             .fullScreenCover(item: liaisonRevelee(dansSession: dansSession)) { revelee in
-                RevelationCarteView(infos: revelee.infos, photo: revelee.photo) { app.carteRevelee = nil; app.recordAnnonce = nil }
+                RevelationCarteView(infos: revelee.infos, photo: revelee.photo) {
+                    app.carteRevelee = nil; app.recordAnnonce = nil
+                    // 4 déc. : le compte se crée ici, en popup, juste après le premier poisson scanné (jamais avant).
+                    if !profil.aUnProfil { profilApresPrise = true }
+                }
                     .overlay(alignment: .top) {
                         if let annonce = app.recordAnnonce {
                             BandeauRecordView(evenement: annonce.evenement, nomEspece: annonce.nomEspece)
@@ -1177,7 +1235,7 @@ private struct RacineContenu: View {
             .sheet(isPresented: $profilOuvert) { ProfilEmplacement(app: app, reglages: reglagesClub) }
             .sheet(isPresented: $meteoOuverte) { TesConditionsEmplacement(app: app) }
             .onChange(of: demo) { _, _ in Task { await app.rafraichirCollection() } }
-            .questionNiveau(declenchee: app.questionNiveauPermise)
+            // 4 déc. : plus de question « tu pêches depuis » ; le niveau garde sa valeur par défaut (réglable dans le profil).
     }
 
     private var carteSansPosition: some View {

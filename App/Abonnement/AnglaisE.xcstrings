@@ -397,6 +397,78 @@
         }
       }
     },
+    "Meilleur prix": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best value"
+          }
+        }
+      }
+    },
+    "soit %@ / mois": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "that's %@ / month"
+          }
+        }
+      }
+    },
+    "Les spots et leurs poissons": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spots and the fish in them"
+          }
+        }
+      }
+    },
+    "La règle sourcée de chaque prise": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sourced rule for every catch"
+          }
+        }
+      }
+    },
+    "Ton Pescedex qui se remplit": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Pescedex, filling up"
+          }
+        }
+      }
+    },
+    "Aperçu : produits StoreKit absents": {
+      "comment": "Paywall dur.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview: StoreKit products missing"
+          }
+        }
+      }
+    },
     "Annuel": {
       "comment": "Lot US13e.",
       "extractionState": "manual",
